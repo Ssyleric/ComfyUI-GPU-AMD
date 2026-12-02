@@ -60,7 +60,7 @@ features: keyctl=1,nesting=1
 hostname: comfyui
 memory: 32768
 nameserver: 192.168.1.3
-net0: name=eth0,bridge=vmbr0,gw=192.168.1.1,hwaddr=BC:24:11:40:40:37,ip=192.168.1.216/24,type=veth
+net0: name=eth0,bridge=vmbr20,gw=192.168.20.1,hwaddr=BC:24:11:40:40:37,ip=192.168.20.216/24,type=veth
 onboot: 1
 ostype: debian
 rootfs: vm-docker:vm-21608188-disk-0,size=100G
