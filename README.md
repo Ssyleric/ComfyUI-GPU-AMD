@@ -1,26 +1,26 @@
-# README – GPU AMD (VAAPI) pour LXC ComfyUI (CT 21608188)
+# README: AMD GPU (VAAPI) for the ComfyUI LXC (CT 21608188)
 
-## 1. Contexte & objectif
+## 1. Context & objective
 
-Ce document décrit **comment exposer le GPU AMD Radeon RX 6700 XT** du serveur Proxmox VE vers le conteneur **ComfyUI LXC** (CT **21608188**, Debian 13), et comment **vérifier le bon fonctionnement de l’accélération matérielle vidéo (VAAPI)** à l’intérieur du conteneur.
+This document describes **how to expose the AMD Radeon RX 6700 XT GPU** of the Proxmox VE server to the **ComfyUI LXC** container (CT **21608188**, Debian 13), and how to **check that the video hardware acceleration (VAAPI) works correctly** inside the container.
 
-> ⚠️ Important :
+> ⚠️ Important:
 >
-> - Ce README couvre l’exposition du GPU et les tests **VAAPI (décodage/encodage vidéo)**.
-> - L’accélération **Stable Diffusion / IA de ComfyUI** côté AMD nécessite en plus une stack **ROCm + PyTorch ROCm**, non couverte ici.
+> - This README covers the exposure of the GPU and the **VAAPI (video decoding/encoding)** tests.
+> - The **Stable Diffusion / AI acceleration of ComfyUI** on the AMD side additionally requires a **ROCm + PyTorch ROCm** stack, not covered here.
 
 ---
 
-## 2. Prérequis
+## 2. Prerequisites
 
-- Hôte Proxmox VE 8 avec noyau :
+- Proxmox VE 8 host with kernel:
 
 ```bash
 uname -a
 # Linux pve 6.8.12-16-pve ...
 ```
 
-- GPU AMD visible sur l’hôte :
+- AMD GPU visible on the host:
 
 ```bash
 lspci -nnk -s 23:00.0
@@ -33,16 +33,16 @@ ls -l /dev/kfd /dev/dri
 # /dev/dri/renderD128
 ```
 
-- LXC ComfyUI créé via **community-scripts** :
-  - ID : **21608188**
-  - Hostname : `comfyui`
-  - OS : Debian 13 (trixie)
+- ComfyUI LXC created through **community-scripts**:
+  - ID: **21608188**
+  - Hostname: `comfyui`
+  - OS: Debian 13 (trixie)
 
 ---
 
-## 3. ETAPE 1 – Configuration du conteneur LXC ComfyUI
+## 3. STEP 1: Configuration of the ComfyUI LXC container
 
-Éditer la configuration du CT côté **PVE**.
+Edit the CT configuration on the **PVE** side.
 
 ```bash
 pct stop 21608188
@@ -50,7 +50,7 @@ pct stop 21608188
 nano /etc/pve/lxc/21608188.conf
 ```
 
-Configuration **finale** utilisée (adapter uniquement cores/mémoire si besoin) :
+**Final** configuration used (adapt only cores/memory if needed):
 
 ```ini
 arch: amd64
@@ -70,31 +70,31 @@ swap: 512
 tags: ai;community-script
 unprivileged: 1
 
-# Exposition GPU AMD dans le CT
+# Exposure of the AMD GPU in the CT
 dev0: /dev/kfd,gid=993,uid=0
 dev1: /dev/dri/renderD128,gid=44
 ```
 
-Puis redémarrer le conteneur :
+Then restart the container:
 
 ```bash
 pct start 21608188
 pct console 21608188
-# login : root
+# login: root
 ```
 
 ---
 
-## 4. ETAPE 2 – Vérifier le GPU dans le CT ComfyUI
+## 4. STEP 2: Check the GPU in the ComfyUI CT
 
-Dans le conteneur :
+In the container:
 
 ```bash
 ls -l /dev/kfd /dev/dri/renderD128
 grep -w 'video\|render' /etc/group
 ```
 
-Exemple attendu :
+Expected example:
 
 ```text
 crw-rw---- 1 root video 226, 128 ... /dev/dri/renderD128
@@ -104,16 +104,16 @@ video:x:44:root
 render:x:992:root
 ```
 
-👉 Ça confirme :
+👉 This confirms:
 
-- que les deux devices sont bien **mappés** dans le CT,
-- que l’utilisateur **root** peut les utiliser.
+- that the two devices are properly **mapped** in the CT,
+- that the **root** user can use them.
 
 ---
 
-## 5. ETAPE 3 – Installer la stack VAAPI / Vulkan / FFmpeg dans le CT
+## 5. STEP 3: Install the VAAPI / Vulkan / FFmpeg stack in the CT
 
-Toujours dans le conteneur ComfyUI :
+Still in the ComfyUI container:
 
 ```bash
 apt update
@@ -122,9 +122,9 @@ apt install -y vainfo mesa-va-drivers mesa-vulkan-drivers ffmpeg
 
 ---
 
-## 6. ETAPE 4 – Test VAAPI avec `vainfo`
+## 6. STEP 4: VAAPI test with `vainfo`
 
-Dans le CT :
+In the CT:
 
 ```bash
 export LIBVA_DRIVER_NAME=radeonsi
@@ -132,7 +132,7 @@ export LIBVA_DRIVER_NAME=radeonsi
 vainfo --display drm --device /dev/dri/renderD128   | egrep 'Driver version|VAProfile'
 ```
 
-Sortie attendue (exemple réel) :
+Expected output (real example):
 
 ```text
 libva info: VA-API version 1.22.0
@@ -149,24 +149,24 @@ vainfo: Supported profile and entrypoints
       ...
 ```
 
-👉 Si tu vois bien :
+👉 If you do see:
 
-- la **RX 6700 XT** dans la ligne *Driver version*,
-- la liste des **VAProfile***,
+- the **RX 6700 XT** in the *Driver version* line,
+- the list of **VAProfile***,
 
-alors **VAAPI est opérationnel dans le LXC ComfyUI**.
+then **VAAPI is operational in the ComfyUI LXC**.
 
 ---
 
-## 7. ETAPE 5 – Test d’encodage matériel avec FFmpeg (h264_vaapi)
+## 7. STEP 5: Hardware encoding test with FFmpeg (h264_vaapi)
 
-Toujours dans le CT :
+Still in the CT:
 
 ```bash
 ffmpeg -v verbose   -init_hw_device vaapi=va:/dev/dri/renderD128   -filter_hw_device va   -f lavfi -i testsrc2=size=1920x1080:rate=30   -t 5   -vf 'format=nv12,hwupload'   -c:v h264_vaapi   -f null -
 ```
 
-Points clés dans la sortie :
+Key points in the output:
 
 ```text
 [AVHWDeviceContext] Initialised VAAPI connection ...
@@ -177,34 +177,34 @@ frame=150 fps=... Lsize=N/A time=00:00:04.96 ...
 video:7100KiB ...
 ```
 
-👉 Si tu obtiens ces lignes avec 150 frames encodées et **aucune erreur**, l’encodage **H.264 via VAAPI** dans le LXC ComfyUI est **validé**.
+👉 If you get these lines with 150 frames encoded and **no error**, the **H.264 encoding through VAAPI** in the ComfyUI LXC is **validated**.
 
 ---
 
-## 8. Intégration avec ComfyUI (principes)
+## 8. Integration with ComfyUI (principles)
 
-ComfyUI lui-même (pour Stable Diffusion) ne s’appuie pas sur VAAPI mais sur :
+ComfyUI itself (for Stable Diffusion) does not rely on VAAPI but on:
 
-- CUDA (NVIDIA) ou
+- CUDA (NVIDIA) or
 - ROCm / HIP (AMD) + PyTorch ROCm.
 
-Ce README garantit que :
+This README guarantees that:
 
-- le **GPU AMD est bien exposé** au conteneur ComfyUI,
-- la **stack vidéo** (VAAPI / Mesa / FFmpeg) fonctionne.
+- the **AMD GPU is properly exposed** to the ComfyUI container,
+- the **video stack** (VAAPI / Mesa / FFmpeg) works.
 
-Pour exploiter le GPU dans ComfyUI pour l’IA (diffusion, etc.), il faudra :
+To use the GPU in ComfyUI for AI (diffusion, etc.), it is necessary to:
 
-1. Installer une stack **ROCm** compatible Debian 13 / RDNA2.
-2. Installer un **PyTorch ROCm** compatible avec cette version de ROCm.
-3. Configurer ComfyUI pour utiliser ce backend (généralement via `torch.device("cuda")` / `"hip"` côté scripts).
+1. Install a **ROCm** stack compatible with Debian 13 / RDNA2.
+2. Install a **PyTorch ROCm** compatible with this version of ROCm.
+3. Configure ComfyUI to use this backend (generally through `torch.device("cuda")` / `"hip"` on the script side).
 
 ---
 
-## 9. Résumé rapide
+## 9. Quick summary
 
-- ✅ `/dev/kfd` & `/dev/dri/renderD128` mappés dans `21608188`
-- ✅ `vainfo` voit la **RX 6700 XT** et les profils H264/HEVC/AV1
-- ✅ `ffmpeg` encode en **h264_vaapi** depuis `testsrc2` sans erreur
+- ✅ `/dev/kfd` & `/dev/dri/renderD128` mapped in `21608188`
+- ✅ `vainfo` sees the **RX 6700 XT** and the H264/HEVC/AV1 profiles
+- ✅ `ffmpeg` encodes in **h264_vaapi** from `testsrc2` without error
 
-Tu as donc un **LXC ComfyUI avec GPU AMD exposé et VAAPI fonctionnel**, prêt pour les prochains tests (ROCm / IA) ou pour traiter de la vidéo dans des workflows ComfyUI adaptés.
+You therefore have a **ComfyUI LXC with an exposed AMD GPU and a working VAAPI**, ready for the next tests (ROCm / AI) or to process video in suitable ComfyUI workflows.
